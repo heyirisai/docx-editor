@@ -369,7 +369,13 @@ export function paragraphToRuns(
       if (inTocParagraph) stripTocHyperlinkStyle(formatting);
       const run: TextRun = {
         kind: 'text',
-        text: child.text,
+        // A `\n` in a text node (inserted by code while editing; a loaded
+        // `w:t` line feed is already a hardBreak) is a space in Word. The
+        // line breaker measures it as one, so paint it as one too: under the
+        // painter's `white-space: pre` a raw `\n` broke the line and painted
+        // the rest over the lines below. One char for one keeps PM positions
+        // exact.
+        text: child.text.replace(/\n/g, ' '),
         ...paraDefaults,
         ...formatting,
         pmStart: childPos,

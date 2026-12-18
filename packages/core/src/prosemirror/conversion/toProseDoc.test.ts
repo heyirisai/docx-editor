@@ -11,7 +11,8 @@ import { DOMSerializer } from 'prosemirror-model';
 import { toProseDoc } from './toProseDoc';
 import { fromProseDoc } from './fromProseDoc';
 import { schema } from '../schema';
-import type { Document, Table, TableRow, TableCell, Theme } from '../../types/document';
+import { serializeDocument } from '../../docx/serializer/documentSerializer';
+import type { Document, Paragraph, Table, TableRow, TableCell, Theme } from '../../types/document';
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -460,5 +461,38 @@ describe('toProseDoc — style-less paragraphs inherit the document Normal (temp
     // Resolved from the template Normal, not the default-template 259/160.
     expect(attrs?.lineSpacing).toBe(276);
     expect(attrs?.spaceAfter).toBe(40);
+  });
+});
+
+describe('toProseDoc — line feed in w:t', () => {
+  // Code that inserted multi-line text left a `\n` in `w:t`. Word shows it as
+  // a space, and the editor painted the rest of the line over the lines below.
+  const run = (text: string) => ({
+    type: 'run' as const,
+    content: [{ type: 'text' as const, text }],
+  });
+  const paragraph: Paragraph = {
+    type: 'paragraph',
+    content: [
+      run('One.\n\nTwo'),
+      { type: 'insertion', info: { id: 1, author: 'Ann' }, content: [run('a\r\nb')] },
+    ],
+  };
+  const doc: Document = { package: { document: { content: [paragraph] } } };
+
+  test('loads as hardBreaks, and saves them as w:br, inside a tracked change too', () => {
+    const pmDoc = toProseDoc(doc);
+    const inline: string[] = [];
+    pmDoc.descendants((node) => {
+      const tracked = node.marks.some((m) => m.type.name === 'insertion') ? '+' : '';
+      if (node.isText) inline.push(node.text! + tracked);
+      else if (node.type.name === 'hardBreak') inline.push('<br>' + tracked);
+    });
+    expect(inline).toEqual(['One.', '<br>', '<br>', 'Two', 'a+', '<br>+', 'b+']);
+
+    const xml = serializeDocument(fromProseDoc(pmDoc, doc));
+    expect(xml).not.toContain('\n');
+    expect(xml.match(/<w:br w:type="textWrapping"\/>/g)).toHaveLength(3);
+    expect(xml).toMatch(/<w:ins [^>]*><w:r><w:br w:type="textWrapping"\/><\/w:r><\/w:ins>/);
   });
 });

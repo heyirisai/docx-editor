@@ -629,6 +629,10 @@ function extractParagraphContent(paragraph: PMNode): ParagraphContent[] {
         run = createShapeRun(node);
       } else if (node.type.name === 'rawXml') {
         run = { type: 'run', content: [{ type: 'rawXml', xml: String(node.attrs.xml ?? '') }] };
+      } else if (node.type.name === 'hardBreak') {
+        // A tracked line break (Shift+Enter while suggesting, or a `\n`
+        // turned into a break) — without this it saved as an empty run.
+        run = createBreakRun();
       } else {
         // Filter out the tracked change mark for text formatting extraction
         const otherMarks = node.marks.filter(

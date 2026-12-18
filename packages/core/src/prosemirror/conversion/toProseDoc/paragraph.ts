@@ -241,7 +241,8 @@ function convertTrackedChange(
     // Text is the short-circuit: a leaf text node's own `markSet` is empty
     // (`allowsMarkType` is false) even though the paragraph permits the mark —
     // so checking `allowsMarkType` alone would silently drop tracked TEXT.
-    if (node.isText || node.type.allowsMarkType(mark.type)) {
+    // A hardBreak (`w:br`) is a contentless leaf the same way.
+    if (node.isText || node.type.name === 'hardBreak' || node.type.allowsMarkType(mark.type)) {
       return node.mark(mark.addToSet(node.marks));
     }
     return node;
