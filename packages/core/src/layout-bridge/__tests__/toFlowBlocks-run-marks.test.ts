@@ -33,7 +33,6 @@ const schema = new Schema({
       },
     },
     text: { group: 'inline' },
-    hardBreak: { inline: true, group: 'inline', selectable: false },
     field: {
       inline: true,
       group: 'inline',
@@ -321,29 +320,15 @@ describe('toFlowBlocks — paragraph defaultTextFormatting cascades to runs (#39
 describe('toFlowBlocks — raw newline in a text node', () => {
   // The line breaker measured `\n` as a space while the painter's
   // `white-space: pre` broke at it, painting the rest over the lines below.
-  test('becomes lineBreak runs at the same positions as hardBreak nodes', () => {
-    const runsOf = (content: ReturnType<typeof schema.text>[]) => {
-      const blocks = toFlowBlocks(
-        schema.node('doc', null, [schema.node('paragraph', null, content)]),
-        {}
-      );
-      const para = blocks.find((b) => (b as ParagraphBlock).kind === 'paragraph') as ParagraphBlock;
-      return para.runs!.map(({ kind, pmStart, pmEnd }) => ({ kind, pmStart, pmEnd }));
-    };
-    const withNewlines = runsOf([schema.text('One.\n\nTwo')]);
-    expect(withNewlines).toEqual([
-      { kind: 'text', pmStart: 1, pmEnd: 5 },
-      { kind: 'lineBreak', pmStart: 5, pmEnd: 6 },
-      { kind: 'lineBreak', pmStart: 6, pmEnd: 7 },
-      { kind: 'text', pmStart: 7, pmEnd: 10 },
-    ]);
-    expect(withNewlines).toEqual(
-      runsOf([
-        schema.text('One.'),
-        schema.node('hardBreak'),
-        schema.node('hardBreak'),
-        schema.text('Two'),
-      ])
+  test('paints as a space, as Word shows it, with positions unchanged', () => {
+    const blocks = toFlowBlocks(
+      schema.node('doc', null, [schema.node('paragraph', null, [schema.text('One.\n\nTwo')])]),
+      {}
     );
+    const para = blocks.find((b) => (b as ParagraphBlock).kind === 'paragraph') as ParagraphBlock;
+    expect(para.runs!.map(({ kind, pmStart, pmEnd }) => ({ kind, pmStart, pmEnd }))).toEqual([
+      { kind: 'text', pmStart: 1, pmEnd: 10 },
+    ]);
+    expect((para.runs![0] as TextRun).text).toBe('One.  Two');
   });
 });

@@ -367,31 +367,22 @@ export function paragraphToRuns(
     if (child.isText && child.text) {
       const formatting = extractRunFormatting(child.marks, theme);
       if (inTocParagraph) stripTocHyperlinkStyle(formatting);
-      // A raw `\n` inside a text node (written by code; typing makes a new
-      // paragraph or a hardBreak) is drawn as the line break it reads as.
-      // The line breaker starts a new line only at a lineBreak run, while
-      // the painter's `white-space: pre` breaks at the `\n` itself, so a raw
-      // `\n` painted the rest of its line over the lines below. A `\n` is one
-      // PM position, like a hardBreak node, so the positions stay exact.
-      let pos = childPos;
-      child.text.split('\n').forEach((piece, index) => {
-        if (index > 0) {
-          runs.push({ kind: 'lineBreak', pmStart: pos, pmEnd: pos + 1 });
-          pos += 1;
-        }
-        if (!piece) return;
-        const run: TextRun = {
-          kind: 'text',
-          text: piece,
-          ...paraDefaults,
-          ...formatting,
-          pmStart: pos,
-          pmEnd: pos + piece.length,
-          inlineSdtWidget,
-        };
-        runs.push(run);
-        pos += piece.length;
-      });
+      const run: TextRun = {
+        kind: 'text',
+        // A `\n` in a text node (inserted by code while editing; a loaded
+        // `w:t` line feed is already a hardBreak) is a space in Word. The
+        // line breaker measures it as one, so paint it as one too: under the
+        // painter's `white-space: pre` a raw `\n` broke the line and painted
+        // the rest over the lines below. One char for one keeps PM positions
+        // exact.
+        text: child.text.replace(/\n/g, ' '),
+        ...paraDefaults,
+        ...formatting,
+        pmStart: childPos,
+        pmEnd: childPos + child.nodeSize,
+        inlineSdtWidget,
+      };
+      runs.push(run);
     } else if (child.type.name === 'hardBreak') {
       runs.push({
         kind: 'lineBreak',
