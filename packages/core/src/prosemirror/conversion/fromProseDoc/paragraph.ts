@@ -630,9 +630,11 @@ function extractParagraphContent(paragraph: PMNode): ParagraphContent[] {
       } else if (node.type.name === 'rawXml') {
         run = { type: 'run', content: [{ type: 'rawXml', xml: String(node.attrs.xml ?? '') }] };
       } else if (node.type.name === 'hardBreak') {
-        // A tracked line break (Shift+Enter while suggesting, or a `\n`
-        // turned into a break) — without this it saved as an empty run.
+        // A tracked line break (`w:br` in `w:ins`/`w:del`, or Shift+Enter
+        // while suggesting) — without this it saved as an empty run.
         run = createBreakRun();
+      } else if (node.type.name === 'tab') {
+        run = createTabRun();
       } else {
         // Filter out the tracked change mark for text formatting extraction
         const otherMarks = node.marks.filter(
@@ -659,17 +661,24 @@ function extractParagraphContent(paragraph: PMNode): ParagraphContent[] {
       // mints distinct ids precisely to dodge this trap.
       const isMovePair = changeMark.attrs.isMovePair === true;
 
+      // Keep a link inside the tracked change (`<w:ins><w:hyperlink>…`), as the
+      // parser loads it; otherwise the saved change drops the link.
+      const linkMark = node.marks.find((m) => m.type.name === 'hyperlink');
+      const item: Run | Hyperlink = linkMark
+        ? { ...createHyperlink(linkMark), children: [run] }
+        : run;
+
       if (insertionMark) {
         if (isMovePair) {
-          content.push({ type: 'moveTo', info, content: [run] });
+          content.push({ type: 'moveTo', info, content: [item] });
         } else {
-          content.push({ type: 'insertion', info, content: [run] });
+          content.push({ type: 'insertion', info, content: [item] });
         }
       } else {
         if (isMovePair) {
-          content.push({ type: 'moveFrom', info, content: [run] });
+          content.push({ type: 'moveFrom', info, content: [item] });
         } else {
-          content.push({ type: 'deletion', info, content: [run] });
+          content.push({ type: 'deletion', info, content: [item] });
         }
       }
       return;

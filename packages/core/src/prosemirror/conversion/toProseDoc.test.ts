@@ -8,10 +8,12 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { DOMSerializer } from 'prosemirror-model';
+import { EditorState } from 'prosemirror-state';
 import { toProseDoc } from './toProseDoc';
 import { fromProseDoc } from './fromProseDoc';
 import { schema } from '../schema';
 import { serializeDocument } from '../../docx/serializer/documentSerializer';
+import { extractTrackedChanges } from '../utils/extractTrackedChanges';
 import type { Document, Paragraph, Table, TableRow, TableCell, Theme } from '../../types/document';
 
 beforeAll(() => GlobalRegistrator.register());
@@ -464,35 +466,90 @@ describe('toProseDoc — style-less paragraphs inherit the document Normal (temp
   });
 });
 
-describe('toProseDoc — line feed in w:t', () => {
-  // Code that inserted multi-line text left a `\n` in `w:t`. Word shows it as
-  // a space, and the editor painted the rest of the line over the lines below.
-  const run = (text: string) => ({
-    type: 'run' as const,
-    content: [{ type: 'text' as const, text }],
-  });
-  const paragraph: Paragraph = {
-    type: 'paragraph',
-    content: [
-      run('One.\n\nTwo'),
-      { type: 'insertion', info: { id: 1, author: 'Ann' }, content: [run('a\r\nb')] },
-    ],
-  };
-  const doc: Document = { package: { document: { content: [paragraph] } } };
-
-  test('loads as hardBreaks, and saves them as w:br, inside a tracked change too', () => {
-    const pmDoc = toProseDoc(doc);
+describe('toProseDoc — line feeds, breaks and tabs', () => {
+  const inlineOf = (pmDoc: ReturnType<typeof toProseDoc>) => {
     const inline: string[] = [];
     pmDoc.descendants((node) => {
       const tracked = node.marks.some((m) => m.type.name === 'insertion') ? '+' : '';
       if (node.isText) inline.push(node.text! + tracked);
       else if (node.type.name === 'hardBreak') inline.push('<br>' + tracked);
+      else if (node.type.name === 'tab') inline.push('<tab>' + tracked);
     });
-    expect(inline).toEqual(['One.', '<br>', '<br>', 'Two', 'a+', '<br>+', 'b+']);
+    return inline;
+  };
+
+  // Word shows a `w:t` line feed as a space, and so does the painter. Loading
+  // it as text keeps one meaning for `\n` across open, edit and reopen.
+  test('a w:t line feed loads as text and saves back unchanged', () => {
+    const paragraph: Paragraph = {
+      type: 'paragraph',
+      content: [{ type: 'run', content: [{ type: 'text', text: 'One.\n\nTwo' }] }],
+    };
+    const doc: Document = { package: { document: { content: [paragraph] } } };
+    const pmDoc = toProseDoc(doc);
+    expect(inlineOf(pmDoc)).toEqual(['One.\n\nTwo']);
 
     const xml = serializeDocument(fromProseDoc(pmDoc, doc));
-    expect(xml).not.toContain('\n');
-    expect(xml.match(/<w:br w:type="textWrapping"\/>/g)).toHaveLength(3);
-    expect(xml).toMatch(/<w:ins [^>]*><w:r><w:br w:type="textWrapping"\/><\/w:r><\/w:ins>/);
+    expect(xml).toContain('One.\n\nTwo');
+    expect(xml).not.toContain('<w:br');
+  });
+
+  test('breaks, tabs and links inside a tracked change keep the mark and save inside it', () => {
+    const paragraph: Paragraph = {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'insertion',
+          info: { id: 1, author: 'Ann' },
+          content: [
+            {
+              type: 'hyperlink',
+              href: 'https://example.com',
+              children: [
+                {
+                  type: 'run',
+                  content: [
+                    { type: 'text', text: 'a' },
+                    { type: 'break' },
+                    { type: 'text', text: 'b' },
+                    { type: 'tab' },
+                    { type: 'text', text: 'c' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'deletion',
+          info: { id: 2, author: 'Ann' },
+          content: [
+            {
+              type: 'hyperlink',
+              href: 'https://example.com',
+              children: [{ type: 'run', content: [{ type: 'text', text: 'gone' }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const doc: Document = { package: { document: { content: [paragraph] } } };
+    const pmDoc = toProseDoc(doc);
+    expect(inlineOf(pmDoc)).toEqual(['a+', '<br>+', 'b+', '<tab>+', 'c+', 'gone']);
+    // The sidebar card reads the break and tab as whitespace, not node names.
+    expect(extractTrackedChanges(EditorState.create({ doc: pmDoc })).entries[0]?.text).toBe(
+      'a\nb\tc'
+    );
+
+    const xml = serializeDocument(fromProseDoc(pmDoc, doc));
+    const linked = (inner: string) =>
+      new RegExp(`<w:ins [^>]*><w:hyperlink[^>]*><w:r>${inner}</w:r></w:hyperlink></w:ins>`);
+    expect(xml).toMatch(linked('<w:t>a</w:t>'));
+    expect(xml).toMatch(linked('<w:br w:type="textWrapping"/>'));
+    expect(xml).toMatch(linked('<w:tab/>'));
+    // Deleted linked text is still deleted text: `w:delText`, not `w:t`.
+    expect(xml).toMatch(
+      /<w:del [^>]*><w:hyperlink[^>]*><w:r><w:delText>gone<\/w:delText><\/w:r><\/w:hyperlink><\/w:del>/
+    );
   });
 });

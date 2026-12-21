@@ -138,18 +138,13 @@ export function convertRun(
  */
 function convertRunContent(content: RunContent, marks: ReturnType<typeof schema.mark>[]): PMNode[] {
   switch (content.type) {
-    case 'text': {
-      if (!content.text) return [];
-      // A line feed in `w:t` (written by code, e.g. a host inserting
-      // multi-line text) becomes a real line break, so the editor shows
-      // separate lines and saving writes `w:br`, which Word shows the same.
-      const nodes: PMNode[] = [];
-      content.text.split(/\r?\n/).forEach((piece, index) => {
-        if (index > 0) nodes.push(schema.node('hardBreak', null, undefined, marks));
-        if (piece) nodes.push(schema.text(piece, marks));
-      });
-      return nodes;
-    }
+    case 'text':
+      // A line feed in `w:t` stays text: Word shows it as a space, and so
+      // does the painter (`layout-bridge/toFlowBlocks/runs.ts`).
+      if (content.text) {
+        return [schema.text(content.text, marks)];
+      }
+      return [];
 
     case 'break':
       if (content.breakType === 'textWrapping' || !content.breakType) {

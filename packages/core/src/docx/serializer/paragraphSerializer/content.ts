@@ -56,6 +56,11 @@ export function serializeBookmarkEnd(bookmark: BookmarkEnd): string {
  * Serialize a hyperlink (w:hyperlink)
  */
 export function serializeHyperlink(hyperlink: Hyperlink): string {
+  return serializeHyperlinkWith(hyperlink, serializeRun);
+}
+
+/** Serialize a hyperlink, writing each child run with `writeRun`. */
+function serializeHyperlinkWith(hyperlink: Hyperlink, writeRun: (run: Run) => string): string {
   const attrs: string[] = [];
 
   if (hyperlink.rId) {
@@ -86,7 +91,7 @@ export function serializeHyperlink(hyperlink: Hyperlink): string {
   const childrenXml = hyperlink.children
     .map((child) => {
       if (child.type === 'run') {
-        return serializeRun(child);
+        return writeRun(child);
       } else if (child.type === 'bookmarkStart') {
         return serializeBookmarkStart(child);
       } else if (child.type === 'bookmarkEnd') {
@@ -369,6 +374,22 @@ function rewriteAsDeleted(xml: string): string {
 }
 
 /**
+ * Serialize a run inside `w:del`/`w:moveFrom`. Only the run's OWN text becomes
+ * `<w:delText>`. A picture has no `<w:t>`, and the `<w:t>` nested in a shape's
+ * textbox or in preserved `mc:AlternateContent` belongs to that inner document,
+ * not to this run. A `w:r` can hold both, so split it rather than exempting the
+ * whole run.
+ */
+function serializeDeletedRun(run: Run): string {
+  return splitRunOnOpaqueContent(run)
+    .map((segment) => {
+      const xml = serializeRun(segment);
+      return isOpaqueRunContent(segment.content[0]) ? xml : rewriteAsDeleted(xml);
+    })
+    .join('');
+}
+
+/**
  * Serialize a tracked change wrapper (ins/del/moveFrom/moveTo)
  */
 function serializeTrackedChange(
@@ -385,20 +406,10 @@ function serializeTrackedChange(
 
   const contentXml = change.content
     .map((item) => {
-      if (item.type === 'run') {
-        if (tag !== 'del' && tag !== 'moveFrom') return serializeRun(item);
-        // Only the run's OWN text becomes `<w:delText>`. A picture has no
-        // `<w:t>`, and the `<w:t>` nested in a shape's textbox or in preserved
-        // `mc:AlternateContent` belongs to that inner document, not to this run.
-        // A `w:r` can hold both, so split it rather than exempting the whole run.
-        return splitRunOnOpaqueContent(item)
-          .map((segment) => {
-            const xml = serializeRun(segment);
-            return isOpaqueRunContent(segment.content[0]) ? xml : rewriteAsDeleted(xml);
-          })
-          .join('');
-      }
-      if (item.type === 'hyperlink') return serializeHyperlink(item);
+      const writeRun = tag === 'del' || tag === 'moveFrom' ? serializeDeletedRun : serializeRun;
+      if (item.type === 'run') return writeRun(item);
+      // A link inside a deletion is deleted text too: its runs need `w:delText`.
+      if (item.type === 'hyperlink') return serializeHyperlinkWith(item, writeRun);
       return '';
     })
     .join('');
