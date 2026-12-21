@@ -12,7 +12,10 @@ import { EditorState } from 'prosemirror-state';
 import { toProseDoc } from './toProseDoc';
 import { fromProseDoc } from './fromProseDoc';
 import { schema } from '../schema';
+import JSZip from 'jszip';
 import { serializeDocument } from '../../docx/serializer/documentSerializer';
+import { createDocx } from '../../docx/rezip';
+import { parseDocx } from '../../docx/parser';
 import { extractTrackedChanges } from '../utils/extractTrackedChanges';
 import type { Document, Paragraph, Table, TableRow, TableCell, Theme } from '../../types/document';
 
@@ -551,5 +554,70 @@ describe('toProseDoc — line feeds, breaks and tabs', () => {
     expect(xml).toMatch(
       /<w:del [^>]*><w:hyperlink[^>]*><w:r><w:delText>gone<\/w:delText><\/w:r><\/w:hyperlink><\/w:del>/
     );
+  });
+});
+
+// Save to a real package and parse it back: the saved XML is only right if this
+// editor reads it the way it wrote it.
+describe('toProseDoc — tracked links survive save and reopen', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const link = (href: string) => schema.marks.hyperlink.create({ href });
+  const tracked = (type: 'insertion' | 'deletion', isMovePair = false) =>
+    schema.marks[type].create({ revisionId: 7, author: 'Ann', isMovePair });
+  const reopen = async (inline: ReturnType<typeof schema.text>[]) => {
+    const base: Document = { package: { document: { content: [] } } };
+    const pmDoc = schema.node('doc', null, [schema.node('paragraph', null, inline)]);
+    const buffer = await createDocx(fromProseDoc(pmDoc, base));
+    return { buffer, pmDoc: toProseDoc(await parseDocx(buffer, { preloadFonts: false })) };
+  };
+  const marksOf = (pmDoc: ReturnType<typeof toProseDoc>) => {
+    const out: string[] = [];
+    pmDoc.descendants((node) => {
+      if (node.isInline) {
+        const label = node.isText ? node.text! : `<${node.type.name}>`;
+        out.push(`${label}[${node.marks.map((m) => m.type.name).join(',')}]`);
+      }
+    });
+    return out;
+  };
+
+  test.each([
+    ['deletion', false],
+    ['moveFrom', true],
+  ])('deleted linked text (%s) reopens as a deletion', async (_name, isMovePair) => {
+    const { pmDoc } = await reopen([
+      schema.text('See '),
+      schema.text('linked', [link('https://example.com'), tracked('deletion', isMovePair)]),
+    ]);
+    expect(marksOf(pmDoc)).toEqual(['See []', 'linked[hyperlink,deletion]']);
+  });
+
+  test('a link added while suggesting saves its target', async () => {
+    const { pmDoc } = await reopen([
+      schema.text('new', [link('https://example.com/new'), tracked('insertion')]),
+    ]);
+    let href: unknown;
+    pmDoc.descendants((node) => {
+      href ??= node.marks.find((m) => m.type.name === 'hyperlink')?.attrs.href;
+    });
+    expect(href).toBe('https://example.com/new');
+  });
+
+  test('a linked picture inserted while suggesting keeps its image part', async () => {
+    const image = schema.nodes.image.create({ src: PNG, width: 10, height: 10 }, null, [
+      link('https://example.com'),
+      tracked('insertion'),
+    ]);
+    const { buffer } = await reopen([image as unknown as ReturnType<typeof schema.text>]);
+    const zip = await JSZip.loadAsync(buffer);
+    const media = Object.values(zip.files).filter(
+      (file) => !file.dir && file.name.startsWith('word/media/')
+    );
+    expect(media).toHaveLength(1);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const rels = await zip.file('word/_rels/document.xml.rels')!.async('string');
+    const embed = xml.match(/r:embed="([^"]+)"/)?.[1];
+    expect(rels).toMatch(new RegExp(`Id="${embed}"[^>]*Target="media/`));
   });
 });

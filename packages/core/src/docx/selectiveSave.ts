@@ -64,6 +64,8 @@ function hasNewImagesOrHyperlinks(blocks: BlockContent[]): boolean {
         ) {
           for (const sub of item.content) {
             if (sub.type === 'run' && runHasNewImage(sub)) return true;
+            // A link added while suggesting needs a new relationship.
+            if (sub.type === 'hyperlink' && sub.href && !sub.rId && !sub.anchor) return true;
           }
         }
       }

@@ -662,11 +662,13 @@ function extractParagraphContent(paragraph: PMNode): ParagraphContent[] {
       const isMovePair = changeMark.attrs.isMovePair === true;
 
       // Keep a link inside the tracked change (`<w:ins><w:hyperlink>…`), as the
-      // parser loads it; otherwise the saved change drops the link.
+      // parser loads it; otherwise the saved change drops the link. Only for
+      // what an untracked link holds (`addNodeToHyperlink`): a picture inside
+      // a link would skip the media and relationship collectors on save.
       const linkMark = node.marks.find((m) => m.type.name === 'hyperlink');
-      const item: Run | Hyperlink = linkMark
-        ? { ...createHyperlink(linkMark), children: [run] }
-        : run;
+      const linkable = node.isText || ['hardBreak', 'tab', 'rawXml'].includes(node.type.name);
+      const item: Run | Hyperlink =
+        linkMark && linkable ? { ...createHyperlink(linkMark), children: [run] } : run;
 
       if (insertionMark) {
         if (isMovePair) {

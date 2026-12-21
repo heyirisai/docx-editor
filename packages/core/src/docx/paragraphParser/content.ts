@@ -706,7 +706,17 @@ export function parseParagraphContents(
       }
 
       case 'hyperlink':
-        contents.push(parseHyperlink(child, rels, styles, theme, media));
+        // A link inside `w:del`/`w:moveFrom` holds `w:delText`, which its runs
+        // read as text only after the same normalisation as a bare `w:r`.
+        contents.push(
+          parseHyperlink(
+            trackedContext === 'deletion' ? normalizeDeletionContentElement(child) : child,
+            rels,
+            styles,
+            theme,
+            media
+          )
+        );
         break;
 
       case 'bookmarkStart':
