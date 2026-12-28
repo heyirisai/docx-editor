@@ -1,5 +1,11 @@
 # @eigenpal/nuxt-docx-editor
 
+## 1.16.4
+
+### Patch Changes
+
+- @eigenpal/docx-editor-vue@1.16.4
+
 ## 1.16.3
 
 ### Patch Changes
