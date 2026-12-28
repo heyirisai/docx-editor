@@ -8,10 +8,16 @@
 import { afterAll, beforeAll, describe, test, expect } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { DOMSerializer } from 'prosemirror-model';
+import { EditorState } from 'prosemirror-state';
 import { toProseDoc } from './toProseDoc';
 import { fromProseDoc } from './fromProseDoc';
 import { schema } from '../schema';
-import type { Document, Table, TableRow, TableCell, Theme } from '../../types/document';
+import JSZip from 'jszip';
+import { serializeDocument } from '../../docx/serializer/documentSerializer';
+import { createDocx } from '../../docx/rezip';
+import { parseDocx } from '../../docx/parser';
+import { extractTrackedChanges } from '../utils/extractTrackedChanges';
+import type { Document, Paragraph, Table, TableRow, TableCell, Theme } from '../../types/document';
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -460,5 +466,158 @@ describe('toProseDoc — style-less paragraphs inherit the document Normal (temp
     // Resolved from the template Normal, not the default-template 259/160.
     expect(attrs?.lineSpacing).toBe(276);
     expect(attrs?.spaceAfter).toBe(40);
+  });
+});
+
+describe('toProseDoc — line feeds, breaks and tabs', () => {
+  const inlineOf = (pmDoc: ReturnType<typeof toProseDoc>) => {
+    const inline: string[] = [];
+    pmDoc.descendants((node) => {
+      const tracked = node.marks.some((m) => m.type.name === 'insertion') ? '+' : '';
+      if (node.isText) inline.push(node.text! + tracked);
+      else if (node.type.name === 'hardBreak') inline.push('<br>' + tracked);
+      else if (node.type.name === 'tab') inline.push('<tab>' + tracked);
+    });
+    return inline;
+  };
+
+  // Word shows a `w:t` line feed as a space, and so does the painter. Loading
+  // it as text keeps one meaning for `\n` across open, edit and reopen.
+  test('a w:t line feed loads as text and saves back unchanged', () => {
+    const paragraph: Paragraph = {
+      type: 'paragraph',
+      content: [{ type: 'run', content: [{ type: 'text', text: 'One.\n\nTwo' }] }],
+    };
+    const doc: Document = { package: { document: { content: [paragraph] } } };
+    const pmDoc = toProseDoc(doc);
+    expect(inlineOf(pmDoc)).toEqual(['One.\n\nTwo']);
+
+    const xml = serializeDocument(fromProseDoc(pmDoc, doc));
+    expect(xml).toContain('One.\n\nTwo');
+    expect(xml).not.toContain('<w:br');
+  });
+
+  test('breaks, tabs and links inside a tracked change keep the mark and save inside it', () => {
+    const paragraph: Paragraph = {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'insertion',
+          info: { id: 1, author: 'Ann' },
+          content: [
+            {
+              type: 'hyperlink',
+              href: 'https://example.com',
+              children: [
+                {
+                  type: 'run',
+                  content: [
+                    { type: 'text', text: 'a' },
+                    { type: 'break' },
+                    { type: 'text', text: 'b' },
+                    { type: 'tab' },
+                    { type: 'text', text: 'c' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'deletion',
+          info: { id: 2, author: 'Ann' },
+          content: [
+            {
+              type: 'hyperlink',
+              href: 'https://example.com',
+              children: [{ type: 'run', content: [{ type: 'text', text: 'gone' }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const doc: Document = { package: { document: { content: [paragraph] } } };
+    const pmDoc = toProseDoc(doc);
+    expect(inlineOf(pmDoc)).toEqual(['a+', '<br>+', 'b+', '<tab>+', 'c+', 'gone']);
+    // The sidebar card reads the break and tab as whitespace, not node names.
+    expect(extractTrackedChanges(EditorState.create({ doc: pmDoc })).entries[0]?.text).toBe(
+      'a\nb\tc'
+    );
+
+    const xml = serializeDocument(fromProseDoc(pmDoc, doc));
+    const linked = (inner: string) =>
+      new RegExp(`<w:ins [^>]*><w:hyperlink[^>]*><w:r>${inner}</w:r></w:hyperlink></w:ins>`);
+    expect(xml).toMatch(linked('<w:t>a</w:t>'));
+    expect(xml).toMatch(linked('<w:br w:type="textWrapping"/>'));
+    expect(xml).toMatch(linked('<w:tab/>'));
+    // Deleted linked text is still deleted text: `w:delText`, not `w:t`.
+    expect(xml).toMatch(
+      /<w:del [^>]*><w:hyperlink[^>]*><w:r><w:delText>gone<\/w:delText><\/w:r><\/w:hyperlink><\/w:del>/
+    );
+  });
+});
+
+// Save to a real package and parse it back: the saved XML is only right if this
+// editor reads it the way it wrote it.
+describe('toProseDoc — tracked links survive save and reopen', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const link = (href: string) => schema.marks.hyperlink.create({ href });
+  const tracked = (type: 'insertion' | 'deletion', isMovePair = false) =>
+    schema.marks[type].create({ revisionId: 7, author: 'Ann', isMovePair });
+  const reopen = async (inline: ReturnType<typeof schema.text>[]) => {
+    const base: Document = { package: { document: { content: [] } } };
+    const pmDoc = schema.node('doc', null, [schema.node('paragraph', null, inline)]);
+    const buffer = await createDocx(fromProseDoc(pmDoc, base));
+    return { buffer, pmDoc: toProseDoc(await parseDocx(buffer, { preloadFonts: false })) };
+  };
+  const marksOf = (pmDoc: ReturnType<typeof toProseDoc>) => {
+    const out: string[] = [];
+    pmDoc.descendants((node) => {
+      if (node.isInline) {
+        const label = node.isText ? node.text! : `<${node.type.name}>`;
+        out.push(`${label}[${node.marks.map((m) => m.type.name).join(',')}]`);
+      }
+    });
+    return out;
+  };
+
+  test.each([
+    ['deletion', false],
+    ['moveFrom', true],
+  ])('deleted linked text (%s) reopens as a deletion', async (_name, isMovePair) => {
+    const { pmDoc } = await reopen([
+      schema.text('See '),
+      schema.text('linked', [link('https://example.com'), tracked('deletion', isMovePair)]),
+    ]);
+    expect(marksOf(pmDoc)).toEqual(['See []', 'linked[hyperlink,deletion]']);
+  });
+
+  test('a link added while suggesting saves its target', async () => {
+    const { pmDoc } = await reopen([
+      schema.text('new', [link('https://example.com/new'), tracked('insertion')]),
+    ]);
+    let href: unknown;
+    pmDoc.descendants((node) => {
+      href ??= node.marks.find((m) => m.type.name === 'hyperlink')?.attrs.href;
+    });
+    expect(href).toBe('https://example.com/new');
+  });
+
+  test('a linked picture inserted while suggesting keeps its image part', async () => {
+    const image = schema.nodes.image.create({ src: PNG, width: 10, height: 10 }, null, [
+      link('https://example.com'),
+      tracked('insertion'),
+    ]);
+    const { buffer } = await reopen([image as unknown as ReturnType<typeof schema.text>]);
+    const zip = await JSZip.loadAsync(buffer);
+    const media = Object.values(zip.files).filter(
+      (file) => !file.dir && file.name.startsWith('word/media/')
+    );
+    expect(media).toHaveLength(1);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const rels = await zip.file('word/_rels/document.xml.rels')!.async('string');
+    const embed = xml.match(/r:embed="([^"]+)"/)?.[1];
+    expect(rels).toMatch(new RegExp(`Id="${embed}"[^>]*Target="media/`));
   });
 });

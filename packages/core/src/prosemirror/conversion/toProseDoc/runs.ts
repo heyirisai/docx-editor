@@ -139,6 +139,8 @@ export function convertRun(
 function convertRunContent(content: RunContent, marks: ReturnType<typeof schema.mark>[]): PMNode[] {
   switch (content.type) {
     case 'text':
+      // A line feed in `w:t` stays text: Word shows it as a space, and so
+      // does the painter (`layout-bridge/toFlowBlocks/runs.ts`).
       if (content.text) {
         return [schema.text(content.text, marks)];
       }

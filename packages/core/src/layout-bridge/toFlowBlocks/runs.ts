@@ -369,7 +369,13 @@ export function paragraphToRuns(
       if (inTocParagraph) stripTocHyperlinkStyle(formatting);
       const run: TextRun = {
         kind: 'text',
-        text: child.text,
+        // A `\n` in a text node (a `w:t` line feed, a plainText control
+        // fill, or text a host inserted) is a space in Word. The line
+        // breaker measures it as one, so paint it as one too: under the
+        // painter's `white-space: pre` a raw `\n` broke the line and painted
+        // the rest over the lines below. One char for one keeps PM positions
+        // exact.
+        text: child.text.replace(/\n/g, ' '),
         ...paraDefaults,
         ...formatting,
         pmStart: childPos,
@@ -466,7 +472,8 @@ export function paragraphToRuns(
       runs.push({
         kind: 'field',
         fieldType: mappedType,
-        fallback: (child.attrs.displayText as string) || '',
+        // A `\n` in a cached field result is a space, as in a text run.
+        fallback: ((child.attrs.displayText as string) || '').replace(/\n/g, ' '),
         fieldFormat: dateFormatSwitch(child.attrs.instruction as string | undefined),
         ...paraDefaults,
         ...formatting,

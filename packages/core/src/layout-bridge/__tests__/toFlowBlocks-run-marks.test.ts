@@ -316,3 +316,19 @@ describe('toFlowBlocks — paragraph defaultTextFormatting cascades to runs (#39
     expect(run.letterSpacing).toBeCloseTo(1.0667, 3);
   });
 });
+
+describe('toFlowBlocks — raw newline in a text node', () => {
+  // The line breaker measured `\n` as a space while the painter's
+  // `white-space: pre` broke at it, painting the rest over the lines below.
+  test('paints as a space, as Word shows it, with positions unchanged', () => {
+    const blocks = toFlowBlocks(
+      schema.node('doc', null, [schema.node('paragraph', null, [schema.text('One.\n\nTwo')])]),
+      {}
+    );
+    const para = blocks.find((b) => (b as ParagraphBlock).kind === 'paragraph') as ParagraphBlock;
+    expect(para.runs!.map(({ kind, pmStart, pmEnd }) => ({ kind, pmStart, pmEnd }))).toEqual([
+      { kind: 'text', pmStart: 1, pmEnd: 10 },
+    ]);
+    expect((para.runs![0] as TextRun).text).toBe('One.  Two');
+  });
+});

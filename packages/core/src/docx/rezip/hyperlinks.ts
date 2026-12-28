@@ -14,7 +14,15 @@
  */
 
 import type JSZip from 'jszip';
-import type { BlockContent, Hyperlink } from '../../types/content';
+import type {
+  BlockContent,
+  Deletion,
+  Hyperlink,
+  Insertion,
+  MoveFrom,
+  MoveTo,
+  ParagraphContent,
+} from '../../types/content';
 import { RELATIONSHIP_TYPES } from '../relsParser';
 import { escapeXml } from '../serializer/xmlUtils';
 import { findMaxRId, readRelsOrStub, type Part } from './parts';
@@ -29,8 +37,13 @@ function collectExternalHyperlinks(blocks: BlockContent[]): Hyperlink[] {
   for (const block of blocks) {
     if (block.type === 'paragraph') {
       for (const item of block.content) {
-        if (item.type === 'hyperlink' && (item.href || item.rId) && !item.anchor) {
-          hyperlinks.push(item);
+        // A link inside a tracked change (`<w:ins><w:hyperlink>…`) needs its
+        // relationship too.
+        const items = isTrackedWrapper(item) ? item.content : [item];
+        for (const sub of items) {
+          if (sub.type === 'hyperlink' && (sub.href || sub.rId) && !sub.anchor) {
+            hyperlinks.push(sub);
+          }
         }
       }
     } else if (block.type === 'table') {
@@ -45,6 +58,17 @@ function collectExternalHyperlinks(blocks: BlockContent[]): Hyperlink[] {
   }
 
   return hyperlinks;
+}
+
+function isTrackedWrapper(
+  item: ParagraphContent
+): item is Insertion | Deletion | MoveFrom | MoveTo {
+  return (
+    item.type === 'insertion' ||
+    item.type === 'deletion' ||
+    item.type === 'moveFrom' ||
+    item.type === 'moveTo'
+  );
 }
 
 function escapeRegExp(value: string): string {

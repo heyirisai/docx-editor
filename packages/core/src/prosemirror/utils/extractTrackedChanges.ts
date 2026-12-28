@@ -345,7 +345,11 @@ export function extractTrackedChanges(state: EditorState | null): TrackedChanges
       ? node.text || ''
       : node.type.name === 'image'
         ? (node.attrs.alt as string) || 'image'
-        : node.type.name;
+        : node.type.name === 'hardBreak'
+          ? '\n'
+          : node.type.name === 'tab'
+            ? '\t'
+            : node.type.name;
     let tcMark: Mark | null = null;
     for (const mark of node.marks) {
       if (mark.type === insertionType || mark.type === deletionType) {
