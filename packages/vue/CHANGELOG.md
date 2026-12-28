@@ -1,5 +1,14 @@
 # @eigenpal/docx-editor-vue
 
+## 1.16.3
+
+### Patch Changes
+
+- Updated dependencies [fc39083]
+  - @eigenpal/docx-editor-core@1.16.3
+  - @eigenpal/docx-editor-agents@1.16.3
+  - @eigenpal/docx-editor-i18n@1.16.3
+
 ## 1.16.2
 
 ### Patch Changes

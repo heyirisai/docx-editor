@@ -1,5 +1,15 @@
 # @eigenpal/docx-js-editor
 
+## 1.16.3
+
+### Patch Changes
+
+- fc39083: Toolbar pickers no longer re-render on every keystroke. Selection state (`extractSelectionState` / `onSelectionChange`) now reports the formatting of the first text inside a range selection, so the toolbar shows the selected text's font, size and other text formatting instead of that of the text before it.
+- Updated dependencies [fc39083]
+  - @eigenpal/docx-editor-core@1.16.3
+  - @eigenpal/docx-editor-agents@1.16.3
+  - @eigenpal/docx-editor-i18n@1.16.3
+
 ## 1.16.2
 
 ### Patch Changes
