@@ -45,6 +45,14 @@ import type { TableAction } from './ui/TableToolbar';
 import { cn } from '../lib/utils';
 import { EditorToolbarContext } from './EditorToolbarContext';
 
+// The editor root re-renders several times per keystroke, and each of these
+// pickers mounts a Radix Select with its whole option list. Memoized so they
+// re-render only when one of their own props changes.
+const MemoZoomControl = React.memo(ZoomControl);
+const MemoStylePicker = React.memo(StylePicker);
+const MemoFontPicker = React.memo(FontPicker);
+const MemoLineSpacingPicker = React.memo(LineSpacingPicker);
+
 const ICON_SIZE = 18;
 
 // ============================================================================
@@ -711,14 +719,14 @@ export function Toolbar(explicitProps: ToolbarProps) {
       {/* Zoom Control */}
       {showZoomControl && (
         <ToolbarGroup label={t('formattingBar.groups.zoom')}>
-          <ZoomControl value={zoom} onChange={onZoomChange} disabled={disabled} compact />
+          <MemoZoomControl value={zoom} onChange={onZoomChange} disabled={disabled} compact />
         </ToolbarGroup>
       )}
 
       {/* Style Picker */}
       {showStylePicker && (
         <ToolbarGroup label={t('formattingBar.groups.styles')}>
-          <StylePicker
+          <MemoStylePicker
             value={currentFormatting.styleId || 'Normal'}
             onChange={handleStyleChange}
             styles={documentStyles}
@@ -733,7 +741,7 @@ export function Toolbar(explicitProps: ToolbarProps) {
       {(showFontPicker || showFontSizePicker) && (
         <ToolbarGroup label={t('formattingBar.groups.font')}>
           {showFontPicker && (
-            <FontPicker
+            <MemoFontPicker
               value={currentFormatting.fontFamily || 'Arial'}
               onChange={handleFontFamilyChange}
               fonts={normalizedFonts}
@@ -877,7 +885,7 @@ export function Toolbar(explicitProps: ToolbarProps) {
             />
           )}
           {showLineSpacingPicker && (
-            <LineSpacingPicker
+            <MemoLineSpacingPicker
               value={currentFormatting.lineSpacing}
               onChange={handleLineSpacingChange}
               disabled={disabled}

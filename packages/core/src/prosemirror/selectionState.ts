@@ -6,6 +6,7 @@
 
 import type { EditorState } from 'prosemirror-state';
 import type { TextFormatting, ParagraphFormatting } from '../types/document';
+import { marksAtSelection } from './marksAtSelection';
 
 // ============================================================================
 // TYPES
@@ -70,9 +71,9 @@ export function extractSelectionState(state: EditorState): SelectionState | null
     | TextFormatting
     | undefined;
 
-  // For empty selection (cursor), use stored marks or marks at cursor position
-  // For non-empty selection, check marks at the start of selection
-  const marks = state.storedMarks || selection.$from.marks();
+  // Caret: stored marks or the marks at the caret. Range: the marks of the
+  // first text inside it (see `marksAtSelection`).
+  const marks = marksAtSelection(state);
 
   // If in empty paragraph with no marks but has defaultTextFormatting, use that
   if (isEmptyParagraph && marks.length === 0 && paragraphDefaultFormatting) {
