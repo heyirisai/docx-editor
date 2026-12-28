@@ -10,6 +10,7 @@ import { describe, test, expect } from 'bun:test';
 import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { extractSelectionContext } from './selectionTracker';
+import { extractSelectionState } from '../selectionState';
 
 const schema = new Schema({
   nodes: {
@@ -139,5 +140,20 @@ describe('extractSelectionContext > textFormatting', () => {
     const ctx = extractSelectionContext(state);
 
     expect(ctx.textFormatting.bold).toBe(true);
+  });
+});
+
+describe('extractSelectionState > textFormatting', () => {
+  test('range selection starting at a mark boundary reports the marks inside it', () => {
+    // The React toolbar reads this extractor. Applying a font (or bold) to a
+    // selected word left the toolbar on the previous text's formatting,
+    // because `$from.marks()` at the boundary is the LEFT-side marks.
+    const prefix = 'Plain ';
+    const word = 'bold';
+    let state = paragraphState([{ text: prefix }, { text: word, marks: ['bold'] }]);
+    const from = 1 + prefix.length;
+    state = selectRange(state, from, from + word.length);
+
+    expect(extractSelectionState(state)?.textFormatting.bold).toBe(true);
   });
 });

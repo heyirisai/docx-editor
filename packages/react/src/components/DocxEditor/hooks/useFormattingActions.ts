@@ -67,6 +67,10 @@ export function useFormattingActions({
     styles: Parameters<typeof createStyleResolver>[0]
   ) => ReturnType<typeof createStyleResolver>;
 }) {
+  // `useHyperlinkDialog` returns a fresh object on every render, but these two
+  // openers are stable. Depending on them (not the object) keeps `handleFormat`
+  // stable, so the toolbar's memoized pickers are not re-rendered per keystroke.
+  const { openEdit: openHyperlinkEdit, openInsert: openHyperlinkInsert } = hyperlinkDialog;
   const handleFormat = useCallback(
     (action: FormattingAction) => {
       const view = getActiveEditorView();
@@ -125,13 +129,13 @@ export function useFormattingActions({
         const selectedText = getSelectedText(view.state);
         const existingLink = getHyperlinkAttrs(view.state);
         if (existingLink) {
-          hyperlinkDialog.openEdit({
+          openHyperlinkEdit({
             url: existingLink.href,
             displayText: selectedText,
             tooltip: existingLink.tooltip,
           });
         } else {
-          hyperlinkDialog.openInsert(selectedText);
+          openHyperlinkInsert(selectedText);
         }
         return;
       }
@@ -196,7 +200,8 @@ export function useFormattingActions({
       getActiveEditorView,
       pagedEditorRef,
       lastSelectionRef,
-      hyperlinkDialog,
+      openHyperlinkEdit,
+      openHyperlinkInsert,
       historyStateRef,
       getCachedStyleResolver,
     ]
